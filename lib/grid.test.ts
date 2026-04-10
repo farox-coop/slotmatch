@@ -1,0 +1,58 @@
+import { describe, expect, it } from "vitest";
+import { buildAvailabilityMatrix, buildGridCells, groupCellsByDay, timeLabelInZone } from "./grid";
+
+describe("buildGridCells", () => {
+  it("returns discrete 30m cells fully inside organizer windows", () => {
+    const cells = buildGridCells([
+      {
+        startTime: new Date(Date.UTC(2024, 5, 1, 10, 0, 0)),
+        endTime: new Date(Date.UTC(2024, 5, 1, 12, 0, 0)),
+      },
+    ]);
+    expect(cells).toHaveLength(4);
+    expect(cells[0].startUtc).toBe("2024-06-01T10:00:00.000Z");
+    expect(cells[3].endUtc).toBe("2024-06-01T12:00:00.000Z");
+  });
+
+  it("returns empty for empty input", () => {
+    expect(buildGridCells([])).toEqual([]);
+  });
+});
+
+describe("groupCellsByDay", () => {
+  it("groups by local calendar day in the given zone", () => {
+    const cells = buildGridCells([
+      {
+        startTime: new Date(Date.UTC(2024, 5, 1, 8, 0, 0)),
+        endTime: new Date(Date.UTC(2024, 5, 3, 8, 0, 0)),
+      },
+    ]);
+    const cols = groupCellsByDay(cells, "America/New_York");
+    expect(cols.length).toBeGreaterThanOrEqual(2);
+    expect(cols.every((c) => c.cells.length > 0)).toBe(true);
+  });
+});
+
+describe("buildAvailabilityMatrix", () => {
+  it("builds rows aligned to local minutes for the zone", () => {
+    const cells = buildGridCells([
+      {
+        startTime: new Date(Date.UTC(2024, 5, 3, 14, 0, 0)),
+        endTime: new Date(Date.UTC(2024, 5, 3, 15, 30, 0)),
+      },
+    ]);
+    const matrix = buildAvailabilityMatrix(cells, "UTC");
+    expect(matrix.dayColumns.length).toBeGreaterThan(0);
+    expect(matrix.rows.length).toBeGreaterThan(0);
+    const withSlot = matrix.rows.find((r) =>
+      [...r.slotStartsByDay.values()].some((v) => v !== null),
+    );
+    expect(withSlot).toBeDefined();
+  });
+});
+
+describe("timeLabelInZone", () => {
+  it("formats UTC instant in the target zone", () => {
+    expect(timeLabelInZone("2024-06-01T17:00:00.000Z", "America/New_York")).toMatch(/^\d{2}:\d{2}$/);
+  });
+});

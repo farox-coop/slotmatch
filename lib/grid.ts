@@ -1,0 +1,173 @@
+import { DateTime } from "luxon";
+
+/** 30-minute paint slots; changing this affects DB JSON density and matching alignment. */
+export const GRID_STEP_MINUTES = 30;
+export const MAX_GRID_RANGE_DAYS = 14;
+
+export type GridCell = {
+  startUtc: string;
+  endUtc: string;
+};
+
+/** Organizer slot bounds as epoch ms (UTC). */
+export type OrganizerBounds = { startMs: number; endMs: number };
+
+function toMs(d: Date): number {
+  return d.getTime();
+}
+
+/** Discrete 30m cells fully contained in at least one organizer window. */
+export function buildGridCells(organizerSlots: { startTime: Date; endTime: Date }[]): GridCell[] {
+  if (organizerSlots.length === 0) return [];
+
+  const bounds: OrganizerBounds[] = organizerSlots.map((s) => ({
+    startMs: toMs(s.startTime),
+    endMs: toMs(s.endTime),
+  }));
+
+  const minTs = Math.min(...bounds.map((b) => b.startMs));
+  const maxTs = Math.max(...bounds.map((b) => b.endMs));
+  const capEnd = Math.min(maxTs, minTs + MAX_GRID_RANGE_DAYS * 86_400_000);
+
+  const stepMs = GRID_STEP_MINUTES * 60_000;
+  const cells: GridCell[] = [];
+
+  for (let t = minTs; t < capEnd; t += stepMs) {
+    const cellEnd = t + stepMs;
+    const fullyInside = bounds.some((b) => t >= b.startMs && cellEnd <= b.endMs);
+    if (fullyInside) {
+      cells.push({
+        startUtc: new Date(t).toISOString(),
+        endUtc: new Date(cellEnd).toISOString(),
+      });
+    }
+  }
+
+  return cells;
+}
+
+export type DayColumn = {
+  dayKey: string;
+  dayLabel: string;
+  cells: GridCell[];
+};
+
+/** Group cells into day columns for the viewer's timezone. */
+export function groupCellsByDay(cells: GridCell[], zone: string): DayColumn[] {
+  const byDay = new Map<string, GridCell[]>();
+  for (const c of cells) {
+    const key = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(zone).toISODate();
+    if (!key) continue;
+    const list = byDay.get(key) ?? [];
+    list.push(c);
+    byDay.set(key, list);
+  }
+  const keys = Array.from(byDay.keys()).sort();
+  return keys.map((dayKey) => {
+    const list = byDay.get(dayKey) ?? [];
+    list.sort((a, b) => a.startUtc.localeCompare(b.startUtc));
+    const label = DateTime.fromISO(dayKey, { zone }).toFormat("ccc LLL d");
+    return { dayKey, dayLabel: label, cells: list };
+  });
+}
+
+export function timeLabelInZone(isoUtc: string, zone: string): string {
+  return DateTime.fromISO(isoUtc, { zone: "utc" }).setZone(zone).toFormat("HH:mm");
+}
+
+function floorToStepMinutes(minutes: number, step: number): number {
+  return Math.floor(minutes / step) * step;
+}
+
+function lastSlotStartMinuteBeforeEnd(endMinute: number, step: number): number {
+  const ceilBlock = Math.ceil(endMinute / step) * step;
+  return ceilBlock - step;
+}
+
+export type MatrixRow = {
+  minuteOfDay: number;
+  /** e.g. "9 AM" on the hour row; empty on :30 rows */
+  labelPrimary: string;
+  /** e.g. "30" for the bottom half of an hour */
+  labelSecondary: string;
+  /** dayKey (yyyy-MM-dd) -> cell startUtc if selectable, else null */
+  slotStartsByDay: Map<string, string | null>;
+};
+
+export type AvailabilityMatrix = {
+  monthHeading: string;
+  dayColumns: { dayKey: string; dayLabel: string }[];
+  rows: MatrixRow[];
+};
+
+/**
+ * LettuceMeet-style matrix: shared local time rows (30-min), one column per calendar day in `zone`.
+ */
+export function buildAvailabilityMatrix(cells: GridCell[], zone: string): AvailabilityMatrix {
+  const dayColumns = groupCellsByDay(cells, zone).map(({ dayKey }) => ({
+    dayKey,
+    dayLabel: DateTime.fromISO(dayKey, { zone }).toFormat("ccc d").toUpperCase(),
+  }));
+
+  if (dayColumns.length === 0 || cells.length === 0) {
+    return { monthHeading: "", dayColumns, rows: [] };
+  }
+
+  const msToStartUtc = new Map<number, string>();
+  for (const c of cells) {
+    const ms = DateTime.fromISO(c.startUtc, { zone: "utc" }).toMillis();
+    if (!msToStartUtc.has(ms)) msToStartUtc.set(ms, c.startUtc);
+  }
+
+  let globalMinM = 24 * 60;
+  let globalMaxLastStart = -1;
+
+  for (const c of cells) {
+    const ls = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(zone);
+    const le = DateTime.fromISO(c.endUtc, { zone: "utc" }).setZone(zone);
+    if (!ls.isValid || !le.isValid) continue;
+    const startMin = ls.hour * 60 + ls.minute;
+    const endMin = le.hour * 60 + le.minute;
+    globalMinM = Math.min(globalMinM, floorToStepMinutes(startMin, GRID_STEP_MINUTES));
+    globalMaxLastStart = Math.max(
+      globalMaxLastStart,
+      lastSlotStartMinuteBeforeEnd(endMin, GRID_STEP_MINUTES),
+    );
+  }
+
+  if (globalMinM > globalMaxLastStart) {
+    return { monthHeading: "", dayColumns, rows: [] };
+  }
+
+  const firstDay = DateTime.fromISO(dayColumns[0].dayKey, { zone });
+  const monthHeading = firstDay.isValid ? firstDay.toFormat("LLL yyyy") : "";
+
+  const rows: MatrixRow[] = [];
+  for (let m = globalMinM; m <= globalMaxLastStart; m += GRID_STEP_MINUTES) {
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    const isHourStart = min === 0;
+    const t = DateTime.fromObject({ hour: h, minute: min }, { zone });
+    const labelPrimary = isHourStart ? t.toFormat("h a") : "";
+    const labelSecondary = isHourStart ? "" : ":30";
+
+    const slotStartsByDay = new Map<string, string | null>();
+    for (const { dayKey } of dayColumns) {
+      const dt = DateTime.fromISO(dayKey, { zone }).set({
+        hour: h,
+        minute: min,
+        second: 0,
+        millisecond: 0,
+      });
+      if (!dt.isValid) {
+        slotStartsByDay.set(dayKey, null);
+        continue;
+      }
+      const ms = dt.toUTC().toMillis();
+      slotStartsByDay.set(dayKey, msToStartUtc.get(ms) ?? null);
+    }
+    rows.push({ minuteOfDay: m, labelPrimary, labelSecondary, slotStartsByDay });
+  }
+
+  return { monthHeading, dayColumns, rows };
+}
