@@ -36,7 +36,7 @@ prod-logs: ## Show production logs (optional: SERVICE=app or SERVICE=postgres)
 
 prod-migrate: ## Run Prisma migrations (app container must be running)
 	@echo "\033[36mRunning database migrations...\033[0m"
-	@docker compose -f docker-compose.prod.yml exec app npx prisma migrate deploy
+	@docker compose -f docker-compose.prod.yml exec app node node_modules/prisma/build/index.js migrate deploy
 
 prod-status: ## Check production app stack and nginx
 	@echo "\033[36m=== Production app stack ===\033[0m"

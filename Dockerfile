@@ -47,4 +47,5 @@ USER nextjs
 
 EXPOSE 3000
 
-CMD ["sh", "-c", "npx prisma migrate deploy && exec node server.js"]
+# Invoke Prisma CLI via node (npx prisma is unreliable in the standalone runner: no .bin layout)
+CMD ["sh", "-c", "node node_modules/prisma/build/index.js migrate deploy && exec node server.js"]
