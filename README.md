@@ -138,10 +138,10 @@ npm run e2e
 
 ### Continuous integration
 
-[GitHub Actions](https://github.com/features/actions) runs on pushes and pull requests to `main` (see [`.github/workflows/ci.yml`](.github/workflows/ci.yml)):
+[GitHub Actions](https://github.com/features/actions):
 
-1. **Lint, typecheck, unit tests** — `npm ci`, Prisma client generate, `npm run lint`, `npm run typecheck`, `npm run test`.
-2. **E2E** — PostgreSQL 16 service, `prisma migrate deploy`, Playwright Chromium against the dev server.
+- **Pull requests and pushes to non-`main` branches** — [`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs [`.github/workflows/_tests.yml`](.github/workflows/_tests.yml): lint, typecheck, unit tests, and Playwright E2E (with a PostgreSQL 16 service).
+- **Pushes to `main`** — [`.github/workflows/build-and-publish.yml`](.github/workflows/build-and-publish.yml) runs the same tests, then builds and pushes **`ghcr.io/<owner>/slotmatch-app`** to GitHub Container Registry (see [`DEPLOYMENT.md`](DEPLOYMENT.md) for secrets and Lightsail pull).
 
 ### Before you push (local checks)
 
@@ -159,18 +159,11 @@ Quick sanity: `git status`, ensure `.env` is not staged, and `git diff --cached`
 
 ### Production
 
-The app is built with Next.js **`output: "standalone"`** (see [`next.config.mjs`](next.config.mjs)). For a self-hosted release:
+**Recommended:** Docker on a VPS (e.g. AWS Lightsail) — images are built in CI and pulled from **GHCR**; nginx terminates TLS. See **[`DEPLOYMENT.md`](DEPLOYMENT.md)** for Compose, Makefile, secrets, and `APP_IMAGE`.
 
-1. Set production env vars (see [`.env.production.example`](.env.production.example)): `DATABASE_URL`, `NEXT_PUBLIC_APP_URL`, and optional `NEXT_PUBLIC_UMAMI_*` for Umami Cloud. On many hosts, `NEXT_PUBLIC_*` values must be present at **`npm run build`** time so they are baked into the client bundle.
-2. Run `npx prisma generate`, then `npm run build`.
-3. Before or when the process starts, run `npx prisma migrate deploy` against the production database.
-4. Start the server: `node .next/standalone/server.js` from the project root (with `public` and `.next/static` copied next to the standalone output as described in the [Next.js standalone output docs](https://nextjs.org/docs/app/api-reference/next-config-js/output)).
+The app uses Next.js **`output: "standalone"`** (see [`next.config.mjs`](next.config.mjs)). **Manual standalone** (without Docker): set env vars from [`.env.production.example`](.env.production.example), run `npx prisma generate`, `npm run build`, `npx prisma migrate deploy`, then `node .next/standalone/server.js` with `public` and `.next/static` beside the standalone output per the [Next.js standalone docs](https://nextjs.org/docs/app/api-reference/next-config-js/output).
 
 For managed platforms (e.g. Vercel), follow their Postgres and env-var conventions instead.
-
----
-
-Develop and run everything on the host with the steps above; this repository does not ship Docker or Compose files.
 
 ## License
 
