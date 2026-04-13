@@ -1,0 +1,12 @@
+# Optional: build the app image locally (no GHCR).
+# Usage: docker compose -f docker-compose.prod.yml -f docker-compose.build.yml build
+# Then:  docker compose -f docker-compose.prod.yml -f docker-compose.build.yml up -d
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+        NEXT_PUBLIC_UMAMI_URL: ${NEXT_PUBLIC_UMAMI_URL:-}
+        NEXT_PUBLIC_UMAMI_WEBSITE_ID: ${NEXT_PUBLIC_UMAMI_WEBSITE_ID:-}

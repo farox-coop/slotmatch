@@ -1,0 +1,26 @@
+name: Build and publish (GHCR)
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: build-publish-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  tests:
+    name: Tests
+    uses: ./.github/workflows/_tests.yml
+
+  build-and-publish:
+    name: Build and publish images
+    needs: tests
+    uses: ./.github/workflows/_build-and-publish-images.yml
+    secrets: inherit
