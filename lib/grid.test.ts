@@ -14,6 +14,32 @@ describe("buildGridCells", () => {
     expect(cells[3].endUtc).toBe("2024-06-01T12:00:00.000Z");
   });
 
+  it("uses the configured slot duration", () => {
+    const cells = buildGridCells(
+      [
+        {
+          startTime: new Date(Date.UTC(2024, 5, 1, 9, 0, 0)),
+          endTime: new Date(Date.UTC(2024, 5, 1, 12, 0, 0)),
+        },
+      ],
+      60,
+    );
+    expect(cells).toEqual([
+      {
+        startUtc: "2024-06-01T09:00:00.000Z",
+        endUtc: "2024-06-01T10:00:00.000Z",
+      },
+      {
+        startUtc: "2024-06-01T10:00:00.000Z",
+        endUtc: "2024-06-01T11:00:00.000Z",
+      },
+      {
+        startUtc: "2024-06-01T11:00:00.000Z",
+        endUtc: "2024-06-01T12:00:00.000Z",
+      },
+    ]);
+  });
+
   it("returns empty for empty input", () => {
     expect(buildGridCells([])).toEqual([]);
   });
@@ -48,6 +74,20 @@ describe("buildAvailabilityMatrix", () => {
       [...r.slotStartsByDay.values()].some((v) => v !== null),
     );
     expect(withSlot).toBeDefined();
+  });
+
+  it("builds one row per configured slot duration", () => {
+    const cells = buildGridCells(
+      [
+        {
+          startTime: new Date(Date.UTC(2024, 5, 3, 9, 0, 0)),
+          endTime: new Date(Date.UTC(2024, 5, 3, 12, 0, 0)),
+        },
+      ],
+      60,
+    );
+    const matrix = buildAvailabilityMatrix(cells, "UTC");
+    expect(matrix.rows.map((r) => r.minuteOfDay)).toEqual([9 * 60, 10 * 60, 11 * 60]);
   });
 });
 

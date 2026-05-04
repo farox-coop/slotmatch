@@ -59,6 +59,15 @@ describe("cellStartsToIntervals", () => {
       { start: s2, end: new Date(t0 + 4 * stepMs).toISOString() },
     ]);
   });
+
+  it("uses the configured slot duration when merging starts", () => {
+    const t0 = Date.UTC(2024, 5, 1, 9, 0, 0);
+    const s0 = new Date(t0).toISOString();
+    const s1 = new Date(t0 + 60 * 60_000).toISOString();
+    expect(cellStartsToIntervals([s0, s1], 60)).toEqual([
+      { start: s0, end: new Date(t0 + 2 * 60 * 60_000).toISOString() },
+    ]);
+  });
 });
 
 describe("cellCoveredByIntervals", () => {

@@ -217,10 +217,9 @@ export function AvailabilityGrid({
                 const h = heatmapCount?.get(startUtc) ?? 0;
                 const ratio =
                   totalForHeatmap <= 0 ? 0 : Math.min(1, h / totalForHeatmap);
-                const showOthersHeat =
-                  totalForHeatmap > 0 && h > 0;
+                const showOthersHeat = totalForHeatmap > 0 && h > 0;
                 const heatBg = showOthersHeat
-                  ? `rgba(134, 239, 172, ${0.15 + 0.45 * ratio})`
+                  ? `rgba(74, 222, 128, ${0.12 + 0.42 * ratio})`
                   : null;
 
                 return (
@@ -232,14 +231,12 @@ export function AvailabilityGrid({
                       type="button"
                       disabled={readOnly}
                       data-slot-start={startUtc}
-                                           className={`h-9 w-full min-w-[3rem] select-none border-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${
+                      className={`h-9 w-full min-w-[3rem] select-none border-0 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-inset ${
                         isOn
-                          ? showOthersHeat
-                            ? "bg-emerald-400 dark:bg-emerald-600"
-                            : "bg-emerald-200 dark:bg-emerald-800/70"
+                          ? "bg-emerald-500 shadow-[inset_0_0_0_2px_rgba(6,78,59,0.75)] hover:bg-emerald-400 dark:bg-emerald-500 dark:shadow-[inset_0_0_0_2px_rgba(209,250,229,0.55)] dark:hover:bg-emerald-400"
                           : showOthersHeat
                             ? ""
-                            : "bg-white dark:bg-zinc-950"
+                            : "bg-white hover:bg-zinc-50 dark:bg-zinc-950 dark:hover:bg-zinc-900"
                       } ${readOnly ? "cursor-default" : "cursor-pointer"}`}
                       style={
                         isOn || !showOthersHeat

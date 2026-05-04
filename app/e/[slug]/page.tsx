@@ -32,6 +32,7 @@ export default async function EventPage({ params }: Props) {
 
   const cells = buildGridCells(
     event.slots.map((s) => ({ startTime: s.startTime, endTime: s.endTime })),
+    event.duration,
   );
 
   const initialResponses = event.responses.map((r) => ({

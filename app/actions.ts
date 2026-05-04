@@ -72,11 +72,14 @@ export async function saveResponse(input: SaveResponseInput) {
 
   const event = await prisma.event.findUnique({
     where: { id: input.eventId },
-    select: { id: true, slug: true },
+    select: { id: true, slug: true, duration: true },
   });
   if (!event || event.slug !== input.slug) throw new Error("Event not found");
 
-  const slots: UtcInterval[] = cellStartsToIntervals(input.cellStartsUtc);
+  const slots: UtcInterval[] = cellStartsToIntervals(
+    input.cellStartsUtc,
+    event.duration,
+  );
 
   await prisma.response.upsert({
     where: {
