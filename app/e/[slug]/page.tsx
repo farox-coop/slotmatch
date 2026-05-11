@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { prisma } from "@/lib/prisma";
-import { buildGridCells } from "@/lib/grid";
+import { buildGridCells, GRID_STEP_MINUTES } from "@/lib/grid";
 import { EventGuestView } from "./EventGuestView";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +32,7 @@ export default async function EventPage({ params }: Props) {
 
   const cells = buildGridCells(
     event.slots.map((s) => ({ startTime: s.startTime, endTime: s.endTime })),
-    event.duration,
+    GRID_STEP_MINUTES,
   );
 
   const initialResponses = event.responses.map((r) => ({

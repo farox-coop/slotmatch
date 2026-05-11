@@ -1,8 +1,53 @@
 import { DateTime } from "luxon";
 
-/** Default paint slot size used for older callers/tests. Event pages use their configured duration. */
+/** Grid is always 30-minute cells (e.g. 9:00, 9:30). Meeting length is separate. */
 export const GRID_STEP_MINUTES = 30;
 export const MAX_GRID_RANGE_DAYS = 14;
+
+/** Allowed meeting lengths when creating an event (minutes). */
+export const ALLOWED_EVENT_DURATIONS_MINUTES = [30, 60, 90, 120, 150, 180] as const;
+
+export function isAllowedEventDuration(minutes: number): boolean {
+  return (ALLOWED_EVENT_DURATIONS_MINUTES as readonly number[]).includes(minutes);
+}
+
+/** How many 30-minute grid cells a meeting of `eventDurationMinutes` covers. */
+export function blockHalfHourSteps(eventDurationMinutes: number): number {
+  if (!Number.isFinite(eventDurationMinutes) || eventDurationMinutes <= 0) return 1;
+  const n = Math.round(eventDurationMinutes / GRID_STEP_MINUTES);
+  return Math.max(1, n);
+}
+
+/**
+ * Half-hour grid cells starting at `anchorStartUtc` for `steps` consecutive steps.
+ * `full` is set only when every step exists on the grid; otherwise `full` is null and `partial`
+ * lists cells found before the first gap (for edge-aware removal).
+ */
+export function cellStartsInAnchoredBlock(
+  anchorStartUtc: string,
+  cells: GridCell[],
+  steps: number,
+): { full: string[] | null; partial: string[] } {
+  if (steps < 1) return { full: null, partial: [] };
+  const stepMs = GRID_STEP_MINUTES * 60_000;
+  const byMs = new Map<number, string>();
+  for (const c of cells) {
+    byMs.set(Date.parse(c.startUtc), c.startUtc);
+  }
+  const anchorMs = Date.parse(anchorStartUtc);
+  if (!Number.isFinite(anchorMs)) return { full: null, partial: [] };
+
+  const partial: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    const ms = anchorMs + i * stepMs;
+    const start = byMs.get(ms);
+    if (start === undefined) {
+      return { full: null, partial };
+    }
+    partial.push(start);
+  }
+  return { full: partial, partial };
+}
 
 export type GridCell = {
   startUtc: string;

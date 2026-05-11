@@ -9,6 +9,7 @@ import { ResponseAvailabilityGrid } from "@/components/ResponseAvailabilityGrid"
 import { ShareEventLink } from "@/components/ShareEventLink";
 import { TimezoneCombobox } from "@/components/TimezoneCombobox";
 import type { GridCell } from "@/lib/grid";
+import { GRID_STEP_MINUTES } from "@/lib/grid";
 import {
   cellStartsToIntervals,
   cellCoveredByIntervals,
@@ -115,7 +116,7 @@ export function EventGuestView({
   };
 
   const participantsForBest = useMemo(() => {
-    const draftSlots = cellStartsToIntervals(selected, duration);
+    const draftSlots = cellStartsToIntervals(selected, GRID_STEP_MINUTES);
     const existing = trimmedName
       ? responses.find((response) => response.userName === trimmedName)
       : null;
@@ -143,7 +144,7 @@ export function EventGuestView({
       participantsForBest.map((participant) => participant.slots),
       duration,
       24,
-      duration,
+      GRID_STEP_MINUTES,
     );
   }, [duration, participantsForBest, showBest]);
 
@@ -180,9 +181,9 @@ export function EventGuestView({
           <p className="text-zinc-600 dark:text-zinc-400">{description}</p>
         )}
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Meeting length: <strong>{duration} min</strong> · Paint full {duration}-minute slots
-          when you&apos;re free. Green intensity shows how many others picked that slot
-          (excluding the name you typed).
+          Meeting length: <strong>{duration} min</strong> · The grid uses 30-minute steps; each
+          tap selects a contiguous block that fits the meeting length. Green intensity shows how
+          many others overlap that half-hour cell (excluding the name you typed).
         </p>
         <div className="pt-2">
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -221,6 +222,7 @@ export function EventGuestView({
         <AvailabilityGrid
           userTz={userTz}
           cells={cells}
+          blockDurationMinutes={duration}
           selectedStarts={selected}
           onSelectedChange={setSelected}
           heatmapCount={heatmap.map}

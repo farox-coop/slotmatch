@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildAvailabilityMatrix, buildGridCells, groupCellsByDay, timeLabelInZone } from "./grid";
+import {
+  blockHalfHourSteps,
+  buildAvailabilityMatrix,
+  buildGridCells,
+  cellStartsInAnchoredBlock,
+  groupCellsByDay,
+  timeLabelInZone,
+} from "./grid";
 
 describe("buildGridCells", () => {
   it("returns discrete 30m cells fully inside organizer windows", () => {
@@ -94,5 +101,47 @@ describe("buildAvailabilityMatrix", () => {
 describe("timeLabelInZone", () => {
   it("formats UTC instant in the target zone", () => {
     expect(timeLabelInZone("2024-06-01T17:00:00.000Z", "America/New_York")).toMatch(/^\d{2}:\d{2}$/);
+  });
+});
+
+describe("blockHalfHourSteps", () => {
+  it("maps meeting length to number of 30m cells", () => {
+    expect(blockHalfHourSteps(30)).toBe(1);
+    expect(blockHalfHourSteps(60)).toBe(2);
+    expect(blockHalfHourSteps(90)).toBe(3);
+    expect(blockHalfHourSteps(180)).toBe(6);
+  });
+});
+
+describe("cellStartsInAnchoredBlock", () => {
+  const cells = buildGridCells([
+    {
+      startTime: new Date(Date.UTC(2024, 5, 1, 9, 0, 0)),
+      endTime: new Date(Date.UTC(2024, 5, 1, 11, 0, 0)),
+    },
+  ]);
+
+  it("returns full block for 60 minutes from 9:00", () => {
+    const anchor = "2024-06-01T09:00:00.000Z";
+    const { full, partial } = cellStartsInAnchoredBlock(anchor, cells, 2);
+    expect(full).toEqual(["2024-06-01T09:00:00.000Z", "2024-06-01T09:30:00.000Z"]);
+    expect(partial).toEqual(full);
+  });
+
+  it("returns full block for 90 minutes through 10:30", () => {
+    const anchor = "2024-06-01T09:00:00.000Z";
+    const { full } = cellStartsInAnchoredBlock(anchor, cells, 3);
+    expect(full).toEqual([
+      "2024-06-01T09:00:00.000Z",
+      "2024-06-01T09:30:00.000Z",
+      "2024-06-01T10:00:00.000Z",
+    ]);
+  });
+
+  it("returns null full when the block extends past the grid", () => {
+    const anchor = "2024-06-01T10:30:00.000Z";
+    const { full, partial } = cellStartsInAnchoredBlock(anchor, cells, 2);
+    expect(full).toBeNull();
+    expect(partial).toEqual(["2024-06-01T10:30:00.000Z"]);
   });
 });

@@ -6,6 +6,16 @@ import { DateTime } from "luxon";
 import { createEvent } from "@/app/actions";
 import { DateMultiSelectCalendar } from "@/components/DateMultiSelectCalendar";
 import { TimezoneCombobox } from "@/components/TimezoneCombobox";
+import { ALLOWED_EVENT_DURATIONS_MINUTES } from "@/lib/grid";
+
+const DURATION_LABELS: Record<number, string> = {
+  30: "30 min",
+  60: "1 hr",
+  90: "1 hr 30 min",
+  120: "2 hr",
+  150: "2 hr 30 min",
+  180: "3 hr",
+};
 
 function parseTimeToParts(t: string): { hour: number; minute: number } | null {
   const m = /^(\d{1,2}):(\d{2})$/.exec(t.trim());
@@ -133,18 +143,21 @@ export function NewEventForm() {
       </div>
       <div>
         <label htmlFor="dur" className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-          Meeting duration (minutes)
+          Meeting duration
         </label>
-        <input
+        <select
           id="dur"
-          type="number"
-          min={5}
-          max={1440}
           required
           value={duration}
           onChange={(e) => setDuration(Number(e.target.value))}
           className="w-full rounded-lg border border-zinc-300 px-3 py-2 text-zinc-900 shadow-sm dark:border-zinc-600 dark:bg-zinc-900 dark:text-zinc-100"
-        />
+        >
+          {ALLOWED_EVENT_DURATIONS_MINUTES.map((m) => (
+            <option key={m} value={m}>
+              {DURATION_LABELS[m]}
+            </option>
+          ))}
+        </select>
       </div>
       <div>
         <span className="mb-1 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
