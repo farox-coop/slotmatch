@@ -33,11 +33,25 @@ CREATE DATABASE slotmatch;
 -- GRANT ALL PRIVILEGES ON DATABASE slotmatch TO slotmatch;
 ```
 
+If you have PostgreSQL client tools installed locally, the Makefile can create the default database:
+
+```bash
+make db-create
+```
+
+By default, `make db-create` uses your current OS username as the PostgreSQL role, which matches common Homebrew PostgreSQL installs on macOS. Override it only if your local server uses a different role:
+
+```bash
+make db-create DB_USER=postgres
+```
+
 **`psql` and missing roles** — With no arguments, `psql` uses your **OS username** as the PostgreSQL role. If you see `FATAL: role "yourname" does not exist`, create that role (typical for local dev):
 
 ```bash
 sudo -u postgres psql -c 'CREATE ROLE yourname WITH LOGIN SUPERUSER;'
 ```
+
+On macOS/Homebrew, if you see `FATAL: role "postgres" does not exist`, use your macOS username in `DATABASE_URL` instead, or create the `postgres` role manually.
 
 Or use the superuser shell, then create roles and databases in SQL:
 
@@ -78,9 +92,7 @@ psql -h localhost -U yourname -d postgres
 4. **Install dependencies and prepare Prisma:**
 
    ```bash
-   npm ci
-   npx prisma generate
-   npx prisma migrate dev
+   make install
    ```
 
    For a fresh database that should only apply existing migrations (no prompts), use `npx prisma migrate deploy` instead of `migrate dev`.
@@ -88,7 +100,7 @@ psql -h localhost -U yourname -d postgres
 5. **Run the dev server:**
 
    ```bash
-   npm run dev
+   make run
    ```
 
 6. **Open the app** — [http://localhost:3000](http://localhost:3000)
@@ -96,6 +108,18 @@ psql -h localhost -U yourname -d postgres
 ### Useful commands
 
 ```bash
+# Install dependencies, generate Prisma client, and apply local migrations
+make install
+
+# Start the local dev server
+make run
+
+# Check whether the local database exists
+make db-status
+
+# Create the local database if it does not exist
+make db-create
+
 # ESLint
 npm run lint
 

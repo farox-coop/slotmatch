@@ -1,21 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { DateTime } from "luxon";
 import { CalendarClock, RotateCcw, Sparkles } from "lucide-react";
 import { saveResponse } from "@/app/actions";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
+import { ResponseAvailabilityGrid } from "@/components/ResponseAvailabilityGrid";
 import { ShareEventLink } from "@/components/ShareEventLink";
 import { TimezoneCombobox } from "@/components/TimezoneCombobox";
 import type { GridCell } from "@/lib/grid";
+import { GRID_STEP_MINUTES } from "@/lib/grid";
 import {
+  cellStartsToIntervals,
   cellCoveredByIntervals,
   intervalsToCellStarts,
   intervalsToLuxon,
   parseUtcIntervals,
 } from "@/lib/intervals";
-import { findBestMeetingTimes, type MeetingOption } from "@/lib/matching";
+import { findBestMeetingTimes } from "@/lib/matching";
 
 export type GuestResponseDTO = {
   id: string;
@@ -51,7 +53,8 @@ export function EventGuestView({
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [best, setBest] = useState<MeetingOption[] | null>(null);
+  const [showBest, setShowBest] = useState(false);
+  const loadedResponseName = useRef<string | null>(null);
 
   useEffect(() => {
     try {
@@ -69,6 +72,13 @@ export function EventGuestView({
     if (match) {
       const starts = intervalsToCellStarts(parseUtcIntervals(match.slots), cells);
       setSelected(starts);
+      loadedResponseName.current = trimmedName;
+      return;
+    }
+
+    if (loadedResponseName.current && loadedResponseName.current !== trimmedName) {
+      loadedResponseName.current = null;
+      setSelected([]);
     }
   }, [trimmedName, responses, cells]);
 
@@ -105,19 +115,56 @@ export function EventGuestView({
     }
   };
 
+  const participantsForBest = useMemo(() => {
+    const draftSlots = cellStartsToIntervals(selected, GRID_STEP_MINUTES);
+    const existing = trimmedName
+      ? responses.find((response) => response.userName === trimmedName)
+      : null;
+
+    const participants = responses.map((response) => ({
+      id: response.id,
+      name: response.userName,
+      slots: response.userName === trimmedName ? draftSlots : response.slots,
+    }));
+
+    if (trimmedName && !existing && selected.length > 0) {
+      participants.push({
+        id: `draft-${trimmedName}`,
+        name: trimmedName,
+        slots: draftSlots,
+      });
+    }
+
+    return participants;
+  }, [duration, responses, selected, trimmedName]);
+
+  const best = useMemo(() => {
+    if (!showBest) return null;
+    return findBestMeetingTimes(
+      participantsForBest.map((participant) => participant.slots),
+      duration,
+      24,
+      GRID_STEP_MINUTES,
+    );
+  }, [duration, participantsForBest, showBest]);
+
+  const fullOverlapCellCount = useMemo(() => {
+    if (!showBest || participantsForBest.length === 0) return 0;
+    const participantIntervals = participantsForBest.map((participant) =>
+      intervalsToLuxon(parseUtcIntervals(participant.slots)),
+    );
+    return cells.filter((cell) =>
+      participantIntervals.every((intervals) =>
+        cellCoveredByIntervals(cell.startUtc, cell.endUtc, intervals),
+      ),
+    ).length;
+  }, [cells, participantsForBest, showBest]);
+
   const onFindBest = useCallback(() => {
-    const slotsList = responses.map((r) => r.slots);
-    const opts = findBestMeetingTimes(slotsList, duration, 24);
-    setBest(opts);
-  }, [responses, duration]);
+    setShowBest(true);
+  }, []);
 
-  const formatOption = (o: MeetingOption) => {
-    const s = DateTime.fromISO(o.start, { zone: "utc" }).setZone(userTz);
-    const e = DateTime.fromISO(o.end, { zone: "utc" }).setZone(userTz);
-    return `${s.toFormat("ccc LLL d, HH:mm")} – ${e.toFormat("HH:mm")}`;
-  };
-
-  const canFindBest = responses.length > 0;
+  const canFindBest = participantsForBest.length > 0;
   const canClearSelection = selected.length > 0;
 
   const onClearSelection = useCallback(() => {
@@ -134,8 +181,9 @@ export function EventGuestView({
           <p className="text-zinc-600 dark:text-zinc-400">{description}</p>
         )}
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Meeting length: <strong>{duration} min</strong> · Paint when you&apos;re free. Green
-          intensity shows how many others picked that slot (excluding the name you typed).
+          Meeting length: <strong>{duration} min</strong> · The grid uses 30-minute steps; each
+          tap selects a contiguous block that fits the meeting length. Green intensity shows how
+          many others overlap that half-hour cell (excluding the name you typed).
         </p>
         <div className="pt-2">
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -174,6 +222,7 @@ export function EventGuestView({
         <AvailabilityGrid
           userTz={userTz}
           cells={cells}
+          blockDurationMinutes={duration}
           selectedStarts={selected}
           onSelectedChange={setSelected}
           heatmapCount={heatmap.map}
@@ -217,23 +266,25 @@ export function EventGuestView({
         </p>
       )}
 
-      {best && best.length > 0 && (
-        <section className="rounded-xl border border-emerald-200 bg-emerald-50/80 p-4 dark:border-emerald-900 dark:bg-emerald-950/40">
-          <h3 className="mb-2 text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-            Times that work for everyone ({best.length} options, 30-min steps)
+      {best && (
+        <section>
+          <h3 className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+            Best times
           </h3>
-          <ul className="list-inside list-disc space-y-1 text-sm text-emerald-900 dark:text-emerald-100">
-            {best.slice(0, 12).map((o) => (
-              <li key={o.start}>{formatOption(o)}</li>
-            ))}
-          </ul>
+          <ResponseAvailabilityGrid
+            userTz={userTz}
+            cells={cells}
+            participants={participantsForBest}
+            bestOptions={best}
+          />
+          {best.length === 0 ? (
+            <p className="mt-3 text-sm text-zinc-600 dark:text-zinc-400">
+              {fullOverlapCellCount > 0
+                ? `Everyone overlaps in ${fullOverlapCellCount} slot${fullOverlapCellCount === 1 ? "" : "s"}, but not in a continuous ${duration}-minute block.`
+                : `No shared availability fits everyone for ${duration} minutes.`}
+            </p>
+          ) : null}
         </section>
-      )}
-      {best && best.length === 0 && (
-        <p className="text-sm text-zinc-600 dark:text-zinc-400">
-          No single block fits everyone for {duration} minutes. Try widening windows or nudging
-          availability.
-        </p>
       )}
 
       <section>

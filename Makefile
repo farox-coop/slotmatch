@@ -1,13 +1,82 @@
-.PHONY: help prod-build prod-build-local prod-up prod-down prod-restart prod-logs prod-migrate prod-status prod-setup prod-deploy \
+.PHONY: help install validate-env db-create db-status run dev prisma-generate prisma-migrate check test prod-build prod-build-local prod-up prod-down prod-restart prod-logs prod-migrate prod-status prod-setup prod-deploy \
 	nginx-up nginx-down nginx-restart nginx-logs ssl-init ssl-renew
 
 # Domain for Let's Encrypt (must match server_name and certificate paths in nginx/conf.d/*.conf)
 DOMAIN ?= slotmatch.example.com
 SSL_EMAIL ?= admin@example.com
 
+# Local PostgreSQL connection used by db-create/db-status.
+DB_NAME ?= slotmatch
+DB_USER ?= $(shell whoami)
+DB_HOST ?= localhost
+DB_PORT ?= 5432
+
 help: ## Show all available commands
 	@echo "\033[36mAvailable commands:\033[0m"
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  \033[36m%-20s\033[0m %s\n", $$1, $$2}'
+
+# --- Local development
+
+install: validate-env ## Install dependencies and prepare the local database
+	@echo "\033[36mInstalling npm dependencies...\033[0m"
+	@npm ci
+	@echo "\033[36mGenerating Prisma client...\033[0m"
+	@npx prisma generate
+	@echo "\033[36mApplying local Prisma migrations...\033[0m"
+	@npx prisma migrate dev
+
+validate-env: .env ## Check that local environment variables are configured
+	@if grep -q 'postgresql://USER:PASSWORD@localhost:5432/slotmatch' .env; then \
+		echo "\033[33mSetup paused: .env still has the example DATABASE_URL.\033[0m"; \
+		echo "Edit .env and set DATABASE_URL to your local PostgreSQL connection string."; \
+		echo "Example: DATABASE_URL=\"postgresql://$(DB_USER)@localhost:5432/slotmatch\""; \
+		exit 1; \
+	fi
+
+db-create: ## Create the local PostgreSQL database if it does not exist
+	@command -v createdb >/dev/null || { echo "\033[31mcreatedb was not found. Install PostgreSQL client tools first.\033[0m"; exit 1; }
+	@echo "\033[36mCreating database $(DB_NAME) on $(DB_HOST):$(DB_PORT) as $(DB_USER)...\033[0m"
+	@if createdb -h $(DB_HOST) -p $(DB_PORT) -U $(DB_USER) $(DB_NAME) 2>/tmp/slotmatch-createdb.err; then \
+		echo "\033[32mDatabase $(DB_NAME) created.\033[0m"; \
+	elif grep -q "already exists" /tmp/slotmatch-createdb.err; then \
+		echo "\033[32mDatabase $(DB_NAME) already exists.\033[0m"; \
+	else \
+		cat /tmp/slotmatch-createdb.err; \
+		exit 1; \
+	fi
+
+db-status: ## Check whether the local PostgreSQL database exists
+	@command -v psql >/dev/null || { echo "\033[31mpsql was not found. Install PostgreSQL client tools first.\033[0m"; exit 1; }
+	@result=$$(psql -h $(DB_HOST) -p $(DB_PORT) -U $(DB_USER) -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$(DB_NAME)'"); \
+	if [ "$$result" = "1" ]; then \
+		echo "\033[32mDatabase $(DB_NAME) exists.\033[0m"; \
+	else \
+		echo "\033[33mDatabase $(DB_NAME) does not exist.\033[0m"; \
+	fi
+
+run: ## Run the local development server
+	@npm run dev
+
+dev: run ## Alias for run
+
+prisma-generate: ## Generate Prisma client
+	@npx prisma generate
+
+prisma-migrate: ## Apply local Prisma migrations
+	@npx prisma migrate dev
+
+check: ## Run lint, Prisma generate, typecheck, and unit tests
+	@npm run ci
+
+test: ## Run unit tests
+	@npm run test
+
+.env:
+	@cp .env.example .env
+	@echo "\033[33mSetup paused: created .env from .env.example.\033[0m"
+	@echo "Edit .env and set DATABASE_URL to your local PostgreSQL connection string."
+	@echo "Then run 'make install' again."
+	@exit 1
 
 # --- Production (app + Postgres) — requires .env and external network slotmatch-network
 

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { GRID_STEP_MINUTES, isAllowedEventDuration } from "@/lib/grid";
 import { cellStartsToIntervals } from "@/lib/intervals";
 import type { UtcInterval } from "@/lib/types";
 
@@ -20,8 +21,8 @@ export async function createEvent(input: CreateEventInput) {
   const title = input.title.trim();
   if (!title) throw new Error("Title is required");
   if (!input.creatorTz?.trim()) throw new Error("Timezone is required");
-  if (!Number.isFinite(input.duration) || input.duration < 5 || input.duration > 24 * 60) {
-    throw new Error("Duration must be between 5 and 1440 minutes");
+  if (!Number.isFinite(input.duration) || !isAllowedEventDuration(Math.floor(input.duration))) {
+    throw new Error("Duration must be 30, 60, 90, 120, 150, or 180 minutes");
   }
   if (!input.windows?.length) throw new Error("Add at least one availability window");
 
@@ -72,11 +73,11 @@ export async function saveResponse(input: SaveResponseInput) {
 
   const event = await prisma.event.findUnique({
     where: { id: input.eventId },
-    select: { id: true, slug: true },
+    select: { id: true, slug: true, duration: true },
   });
   if (!event || event.slug !== input.slug) throw new Error("Event not found");
 
-  const slots: UtcInterval[] = cellStartsToIntervals(input.cellStartsUtc);
+  const slots: UtcInterval[] = cellStartsToIntervals(input.cellStartsUtc, GRID_STEP_MINUTES);
 
   await prisma.response.upsert({
     where: {

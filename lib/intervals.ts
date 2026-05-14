@@ -2,11 +2,18 @@ import { DateTime, Interval } from "luxon";
 import type { UtcInterval } from "./types";
 import { GRID_STEP_MINUTES, type GridCell } from "./grid";
 
-/** Merge sorted grid cell starts (GRID_STEP_MINUTES) into minimal non-overlapping UTC intervals. */
-export function cellStartsToIntervals(startUtcList: string[]): UtcInterval[] {
+/** Merge sorted grid cell starts into minimal non-overlapping UTC intervals. */
+export function cellStartsToIntervals(
+  startUtcList: string[],
+  slotMinutes = GRID_STEP_MINUTES,
+): UtcInterval[] {
   if (startUtcList.length === 0) return [];
   const unique = Array.from(new Set(startUtcList)).sort();
-  const stepMs = GRID_STEP_MINUTES * 60_000;
+  const safeSlotMinutes =
+    Number.isFinite(slotMinutes) && slotMinutes > 0
+      ? Math.max(1, Math.floor(slotMinutes))
+      : GRID_STEP_MINUTES;
+  const stepMs = safeSlotMinutes * 60_000;
   const out: UtcInterval[] = [];
   let runStart = unique[0];
   let prev = Date.parse(unique[0]);

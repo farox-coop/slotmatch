@@ -1,8 +1,53 @@
 import { DateTime } from "luxon";
 
-/** 30-minute paint slots; changing this affects DB JSON density and matching alignment. */
+/** Grid is always 30-minute cells (e.g. 9:00, 9:30). Meeting length is separate. */
 export const GRID_STEP_MINUTES = 30;
 export const MAX_GRID_RANGE_DAYS = 14;
+
+/** Allowed meeting lengths when creating an event (minutes). */
+export const ALLOWED_EVENT_DURATIONS_MINUTES = [30, 60, 90, 120, 150, 180] as const;
+
+export function isAllowedEventDuration(minutes: number): boolean {
+  return (ALLOWED_EVENT_DURATIONS_MINUTES as readonly number[]).includes(minutes);
+}
+
+/** How many 30-minute grid cells a meeting of `eventDurationMinutes` covers. */
+export function blockHalfHourSteps(eventDurationMinutes: number): number {
+  if (!Number.isFinite(eventDurationMinutes) || eventDurationMinutes <= 0) return 1;
+  const n = Math.round(eventDurationMinutes / GRID_STEP_MINUTES);
+  return Math.max(1, n);
+}
+
+/**
+ * Half-hour grid cells starting at `anchorStartUtc` for `steps` consecutive steps.
+ * `full` is set only when every step exists on the grid; otherwise `full` is null and `partial`
+ * lists cells found before the first gap (for edge-aware removal).
+ */
+export function cellStartsInAnchoredBlock(
+  anchorStartUtc: string,
+  cells: GridCell[],
+  steps: number,
+): { full: string[] | null; partial: string[] } {
+  if (steps < 1) return { full: null, partial: [] };
+  const stepMs = GRID_STEP_MINUTES * 60_000;
+  const byMs = new Map<number, string>();
+  for (const c of cells) {
+    byMs.set(Date.parse(c.startUtc), c.startUtc);
+  }
+  const anchorMs = Date.parse(anchorStartUtc);
+  if (!Number.isFinite(anchorMs)) return { full: null, partial: [] };
+
+  const partial: string[] = [];
+  for (let i = 0; i < steps; i++) {
+    const ms = anchorMs + i * stepMs;
+    const start = byMs.get(ms);
+    if (start === undefined) {
+      return { full: null, partial };
+    }
+    partial.push(start);
+  }
+  return { full: partial, partial };
+}
 
 export type GridCell = {
   startUtc: string;
@@ -16,9 +61,26 @@ function toMs(d: Date): number {
   return d.getTime();
 }
 
-/** Discrete 30m cells fully contained in at least one organizer window. */
-export function buildGridCells(organizerSlots: { startTime: Date; endTime: Date }[]): GridCell[] {
+function normalizeSlotMinutes(slotMinutes: number): number {
+  if (!Number.isFinite(slotMinutes) || slotMinutes <= 0) return GRID_STEP_MINUTES;
+  return Math.max(1, Math.floor(slotMinutes));
+}
+
+function inferSlotMinutes(cells: GridCell[]): number {
+  const first = cells[0];
+  if (!first) return GRID_STEP_MINUTES;
+  const ms = Date.parse(first.endUtc) - Date.parse(first.startUtc);
+  if (!Number.isFinite(ms) || ms <= 0) return GRID_STEP_MINUTES;
+  return Math.max(1, Math.round(ms / 60_000));
+}
+
+/** Discrete cells fully contained in at least one organizer window. */
+export function buildGridCells(
+  organizerSlots: { startTime: Date; endTime: Date }[],
+  slotMinutes = GRID_STEP_MINUTES,
+): GridCell[] {
   if (organizerSlots.length === 0) return [];
+  const stepMinutes = normalizeSlotMinutes(slotMinutes);
 
   const bounds: OrganizerBounds[] = organizerSlots.map((s) => ({
     startMs: toMs(s.startTime),
@@ -29,9 +91,9 @@ export function buildGridCells(organizerSlots: { startTime: Date; endTime: Date 
   const maxTs = Math.max(...bounds.map((b) => b.endMs));
   const capEnd = Math.min(maxTs, minTs + MAX_GRID_RANGE_DAYS * 86_400_000);
 
-  const stepMs = GRID_STEP_MINUTES * 60_000;
   const cells: GridCell[] = [];
 
+  const stepMs = stepMinutes * 60_000;
   for (let t = minTs; t < capEnd; t += stepMs) {
     const cellEnd = t + stepMs;
     const fullyInside = bounds.some((b) => t >= b.startMs && cellEnd <= b.endMs);
@@ -101,9 +163,10 @@ export type AvailabilityMatrix = {
 };
 
 /**
- * LettuceMeet-style matrix: shared local time rows (30-min), one column per calendar day in `zone`.
+ * LettuceMeet-style matrix: shared local time rows, one column per calendar day in `zone`.
  */
 export function buildAvailabilityMatrix(cells: GridCell[], zone: string): AvailabilityMatrix {
+  const stepMinutes = inferSlotMinutes(cells);
   const dayColumns = groupCellsByDay(cells, zone).map(({ dayKey }) => ({
     dayKey,
     dayLabel: DateTime.fromISO(dayKey, { zone }).toFormat("ccc d").toUpperCase(),
@@ -128,10 +191,10 @@ export function buildAvailabilityMatrix(cells: GridCell[], zone: string): Availa
     if (!ls.isValid || !le.isValid) continue;
     const startMin = ls.hour * 60 + ls.minute;
     const endMin = le.hour * 60 + le.minute;
-    globalMinM = Math.min(globalMinM, floorToStepMinutes(startMin, GRID_STEP_MINUTES));
+    globalMinM = Math.min(globalMinM, floorToStepMinutes(startMin, stepMinutes));
     globalMaxLastStart = Math.max(
       globalMaxLastStart,
-      lastSlotStartMinuteBeforeEnd(endMin, GRID_STEP_MINUTES),
+      lastSlotStartMinuteBeforeEnd(endMin, stepMinutes),
     );
   }
 
@@ -143,13 +206,13 @@ export function buildAvailabilityMatrix(cells: GridCell[], zone: string): Availa
   const monthHeading = firstDay.isValid ? firstDay.toFormat("LLL yyyy") : "";
 
   const rows: MatrixRow[] = [];
-  for (let m = globalMinM; m <= globalMaxLastStart; m += GRID_STEP_MINUTES) {
+  for (let m = globalMinM; m <= globalMaxLastStart; m += stepMinutes) {
     const h = Math.floor(m / 60);
     const min = m % 60;
     const isHourStart = min === 0;
     const t = DateTime.fromObject({ hour: h, minute: min }, { zone });
     const labelPrimary = isHourStart ? t.toFormat("h a") : "";
-    const labelSecondary = isHourStart ? "" : ":30";
+    const labelSecondary = isHourStart ? "" : t.toFormat(":mm");
 
     const slotStartsByDay = new Map<string, string | null>();
     for (const { dayKey } of dayColumns) {

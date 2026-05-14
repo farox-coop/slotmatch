@@ -61,8 +61,13 @@ export function findMeetingOptions(
   overlap: Interval[],
   durationMinutes: number,
   limit = 20,
+  stepMinutes = GRID_STEP_MINUTES,
 ): MeetingOption[] {
   const durMs = durationMinutes * 60_000;
+  const safeStepMinutes =
+    Number.isFinite(stepMinutes) && stepMinutes > 0
+      ? Math.max(1, Math.floor(stepMinutes))
+      : GRID_STEP_MINUTES;
   const options: MeetingOption[] = [];
 
   for (const iv of overlap) {
@@ -76,7 +81,7 @@ export function findMeetingOptions(
         start: cursor.toUTC().toISO()!,
         end: slotEnd.toUTC().toISO()!,
       });
-      cursor = cursor.plus({ minutes: GRID_STEP_MINUTES });
+      cursor = cursor.plus({ minutes: safeStepMinutes });
       if (options.length >= limit) return options;
     }
   }
@@ -88,6 +93,7 @@ export function findBestMeetingTimes(
   participantSlotJson: unknown[],
   durationMinutes: number,
   limit = 20,
+  stepMinutes = GRID_STEP_MINUTES,
 ): MeetingOption[] {
   const allIntervals = participantSlotJson.map((raw) =>
     intervalsToLuxon(parseUtcIntervals(raw)),
@@ -97,5 +103,5 @@ export function findBestMeetingTimes(
   if (allIntervals.some((arr) => arr.length === 0)) return [];
 
   const overlap = intersectAll(allIntervals);
-  return findMeetingOptions(overlap, durationMinutes, limit);
+  return findMeetingOptions(overlap, durationMinutes, limit, stepMinutes);
 }

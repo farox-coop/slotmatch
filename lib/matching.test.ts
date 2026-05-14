@@ -58,6 +58,16 @@ describe("findMeetingOptions", () => {
     const opts = findMeetingOptions(overlap, 30, 3);
     expect(opts).toHaveLength(3);
   });
+
+  it("can step options by meeting duration", () => {
+    const overlap = [iv("2024-06-01T09:00:00.000Z", "2024-06-01T12:00:00.000Z")];
+    const opts = findMeetingOptions(overlap, 60, 10, 60);
+    expect(opts).toEqual([
+      { start: "2024-06-01T09:00:00.000Z", end: "2024-06-01T10:00:00.000Z" },
+      { start: "2024-06-01T10:00:00.000Z", end: "2024-06-01T11:00:00.000Z" },
+      { start: "2024-06-01T11:00:00.000Z", end: "2024-06-01T12:00:00.000Z" },
+    ]);
+  });
 });
 
 describe("findBestMeetingTimes", () => {
@@ -85,6 +95,23 @@ describe("findBestMeetingTimes", () => {
     expect(opts).toHaveLength(1);
     expect(opts[0].start).toBe("2024-06-01T11:00:00.000Z");
     expect(opts[0].end).toBe("2024-06-01T12:00:00.000Z");
+  });
+
+  it("finds overlap across three JSON slot payloads", () => {
+    const opts = findBestMeetingTimes(
+      [
+        [{ start: "2024-06-01T09:00:00.000Z", end: "2024-06-01T12:00:00.000Z" }],
+        [{ start: "2024-06-01T10:00:00.000Z", end: "2024-06-01T13:00:00.000Z" }],
+        [{ start: "2024-06-01T11:00:00.000Z", end: "2024-06-01T14:00:00.000Z" }],
+      ],
+      60,
+      5,
+    );
+    expect(opts).toHaveLength(1);
+    expect(opts[0]).toEqual({
+      start: "2024-06-01T11:00:00.000Z",
+      end: "2024-06-01T12:00:00.000Z",
+    });
   });
 
   it("45-minute meeting: two guests with identical availability yields stepped matches", () => {
