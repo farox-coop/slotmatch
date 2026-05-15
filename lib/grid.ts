@@ -234,3 +234,84 @@ export function buildAvailabilityMatrix(cells: GridCell[], zone: string): Availa
 
   return { monthHeading, dayColumns, rows };
 }
+
+/**
+ * Weekday columns in organizer zone; row labels in display zone.
+ * dayKey is Luxon weekday 1–7 (Mon–Sun).
+ */
+export function buildWeeklyAvailabilityMatrix(
+  cells: GridCell[],
+  organizerZone: string,
+  displayZone: string,
+): AvailabilityMatrix {
+  const stepMinutes = inferSlotMinutes(cells);
+
+  const byWeekday = new Map<number, GridCell[]>();
+  for (const c of cells) {
+    const org = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(organizerZone);
+    if (!org.isValid) continue;
+    const list = byWeekday.get(org.weekday) ?? [];
+    list.push(c);
+    byWeekday.set(org.weekday, list);
+  }
+
+  const weekdays = Array.from(byWeekday.keys()).sort((a, b) => a - b);
+  const dayColumns = weekdays.map((w) => ({
+    dayKey: String(w),
+    dayLabel: DateTime.fromObject({ weekday: w as 1 | 2 | 3 | 4 | 5 | 6 | 7 }, { zone: organizerZone })
+      .toFormat("ccc")
+      .toUpperCase(),
+  }));
+
+  if (dayColumns.length === 0 || cells.length === 0) {
+    return { monthHeading: "", dayColumns, rows: [] };
+  }
+
+  const slotIndex = new Map<string, string>();
+  for (const c of cells) {
+    const org = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(organizerZone);
+    const disp = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(displayZone);
+    if (!org.isValid || !disp.isValid) continue;
+    const dispMin = disp.hour * 60 + disp.minute;
+    slotIndex.set(`${org.weekday}:${dispMin}`, c.startUtc);
+  }
+
+  let globalMinM = 24 * 60;
+  let globalMaxLastStart = -1;
+
+  for (const c of cells) {
+    const ls = DateTime.fromISO(c.startUtc, { zone: "utc" }).setZone(displayZone);
+    const le = DateTime.fromISO(c.endUtc, { zone: "utc" }).setZone(displayZone);
+    if (!ls.isValid || !le.isValid) continue;
+    const startMin = ls.hour * 60 + ls.minute;
+    const endMin = le.hour * 60 + le.minute;
+    globalMinM = Math.min(globalMinM, floorToStepMinutes(startMin, stepMinutes));
+    globalMaxLastStart = Math.max(
+      globalMaxLastStart,
+      lastSlotStartMinuteBeforeEnd(endMin, stepMinutes),
+    );
+  }
+
+  if (globalMinM > globalMaxLastStart) {
+    return { monthHeading: "", dayColumns, rows: [] };
+  }
+
+  const rows: MatrixRow[] = [];
+  for (let m = globalMinM; m <= globalMaxLastStart; m += stepMinutes) {
+    const h = Math.floor(m / 60);
+    const min = m % 60;
+    const isHourStart = min === 0;
+    const t = DateTime.fromObject({ hour: h, minute: min }, { zone: displayZone });
+    const labelPrimary = isHourStart ? t.toFormat("h a") : "";
+    const labelSecondary = isHourStart ? "" : t.toFormat(":mm");
+
+    const slotStartsByDay = new Map<string, string | null>();
+    for (const { dayKey } of dayColumns) {
+      const w = Number(dayKey);
+      slotStartsByDay.set(dayKey, slotIndex.get(`${w}:${m}`) ?? null);
+    }
+    rows.push({ minuteOfDay: m, labelPrimary, labelSecondary, slotStartsByDay });
+  }
+
+  return { monthHeading: "", dayColumns, rows };
+}

@@ -2,10 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { nanoid } from "nanoid";
-import type { Prisma } from "@prisma/client";
+import type { Prisma, SchedulingMode } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { GRID_STEP_MINUTES, isAllowedEventDuration } from "@/lib/grid";
 import { cellStartsToIntervals } from "@/lib/intervals";
+import {
+  type TimeParts,
+  weekdayWindowsToUtc,
+} from "@/lib/reference-week";
 import type { UtcInterval } from "@/lib/types";
 
 export type CreateEventInput = {
@@ -13,8 +17,13 @@ export type CreateEventInput = {
   description: string | null;
   duration: number;
   creatorTz: string;
-  /** Each window already in UTC ISO (client converts from local). */
-  windows: { start: string; end: string }[];
+  schedulingMode: SchedulingMode;
+  /** Each window already in UTC ISO (date-specific mode). */
+  windows?: { start: string; end: string }[];
+  /** Luxon weekdays 1–7 (weekly template mode). */
+  weekdays?: number[];
+  timeStart?: TimeParts;
+  timeEnd?: TimeParts;
 };
 
 export async function createEvent(input: CreateEventInput) {
@@ -24,10 +33,28 @@ export async function createEvent(input: CreateEventInput) {
   if (!Number.isFinite(input.duration) || !isAllowedEventDuration(Math.floor(input.duration))) {
     throw new Error("Duration must be 30, 60, 90, 120, 150, or 180 minutes");
   }
-  if (!input.windows?.length) throw new Error("Add at least one availability window");
+  const mode = input.schedulingMode ?? "DATE_SPECIFIC";
+  let utcWindows: { start: string; end: string }[] = [];
+
+  if (mode === "WEEKLY_TEMPLATE") {
+    const weekdays = input.weekdays ?? [];
+    if (weekdays.length === 0) throw new Error("Choose at least one day of the week.");
+    if (!input.timeStart || !input.timeEnd) {
+      throw new Error("Enter valid start and end times (HH:MM).");
+    }
+    utcWindows = weekdayWindowsToUtc(
+      input.creatorTz.trim(),
+      weekdays,
+      input.timeStart,
+      input.timeEnd,
+    );
+  } else {
+    if (!input.windows?.length) throw new Error("Add at least one availability window");
+    utcWindows = input.windows;
+  }
 
   const slots: { startTime: Date; endTime: Date }[] = [];
-  for (const w of input.windows) {
+  for (const w of utcWindows) {
     const start = new Date(w.start);
     const end = new Date(w.end);
     if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime()) || end <= start) {
@@ -44,6 +71,7 @@ export async function createEvent(input: CreateEventInput) {
       description: input.description?.trim() || null,
       duration: Math.floor(input.duration),
       creatorTz: input.creatorTz.trim(),
+      schedulingMode: mode,
       slug,
       slots: {
         create: slots.map((s) => ({

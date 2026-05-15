@@ -64,6 +64,8 @@ export default async function EventPage({ params }: Props) {
           title={event.title}
           description={event.description}
           duration={event.duration}
+          schedulingMode={event.schedulingMode}
+          creatorTz={event.creatorTz}
           cells={cells}
           responses={initialResponses}
           shareUrl={shareUrl}

@@ -3,7 +3,8 @@
 import { useMemo } from "react";
 import { DateTime } from "luxon";
 import type { GridCell } from "@/lib/grid";
-import { buildAvailabilityMatrix } from "@/lib/grid";
+import { buildAvailabilityMatrix, buildWeeklyAvailabilityMatrix } from "@/lib/grid";
+import type { GridMatrixMode } from "@/components/AvailabilityGrid";
 import {
   cellCoveredByIntervals,
   intervalsToLuxon,
@@ -22,6 +23,9 @@ type Props = {
   cells: GridCell[];
   participants: Participant[];
   bestOptions?: MeetingOption[];
+  matrixMode?: GridMatrixMode;
+  organizerTz?: string;
+  displayTz?: string;
 };
 
 const PERSON_COLORS = [
@@ -40,11 +44,20 @@ export function ResponseAvailabilityGrid({
   cells,
   participants,
   bestOptions = [],
+  matrixMode = "dates",
+  organizerTz,
+  displayTz,
 }: Props) {
-  const matrix = useMemo(
-    () => buildAvailabilityMatrix(cells, userTz),
-    [cells, userTz],
-  );
+  const isWeekly = matrixMode === "weekly";
+  const rowZone = displayTz ?? userTz;
+  const orgZone = organizerTz ?? userTz;
+
+  const matrix = useMemo(() => {
+    if (isWeekly) {
+      return buildWeeklyAvailabilityMatrix(cells, orgZone, rowZone);
+    }
+    return buildAvailabilityMatrix(cells, userTz);
+  }, [cells, isWeekly, orgZone, rowZone, userTz]);
 
   const participantAvailability = useMemo(
     () =>
@@ -62,8 +75,8 @@ export function ResponseAvailabilityGrid({
   );
 
   const tzOffset = useMemo(
-    () => DateTime.now().setZone(userTz).toFormat("ZZ"),
-    [userTz],
+    () => DateTime.now().setZone(rowZone).toFormat("ZZ"),
+    [rowZone],
   );
 
   const bestStarts = useMemo(
@@ -191,7 +204,9 @@ export function ResponseAvailabilityGrid({
           </tbody>
         </table>
         <p className="border-t border-zinc-200 px-3 py-2 text-center text-[11px] text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-          Shown in local time ({tzOffset}) · {userTz}
+          {isWeekly
+            ? `Row times in ${rowZone} (${tzOffset}) · Columns are ${orgZone} weekdays`
+            : `Shown in local time (${tzOffset}) · ${userTz}`}
         </p>
       </div>
     </div>
