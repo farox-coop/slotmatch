@@ -2,12 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import type { SchedulingMode } from "@prisma/client";
 import { CalendarClock, RotateCcw, Sparkles } from "lucide-react";
 import { saveResponse } from "@/app/actions";
 import { AvailabilityGrid } from "@/components/AvailabilityGrid";
 import { ResponseAvailabilityGrid } from "@/components/ResponseAvailabilityGrid";
 import { ShareEventLink } from "@/components/ShareEventLink";
 import { TimezoneCombobox } from "@/components/TimezoneCombobox";
+import { formatWeeklyMeetingOption } from "@/lib/format-weekly";
 import type { GridCell } from "@/lib/grid";
 import { GRID_STEP_MINUTES } from "@/lib/grid";
 import {
@@ -32,6 +34,8 @@ type Props = {
   title: string;
   description: string | null;
   duration: number;
+  schedulingMode: SchedulingMode;
+  creatorTz: string;
   cells: GridCell[];
   responses: GuestResponseDTO[];
   shareUrl: string;
@@ -43,18 +47,25 @@ export function EventGuestView({
   title,
   description,
   duration,
+  schedulingMode,
+  creatorTz,
   cells,
   responses,
   shareUrl,
 }: Props) {
   const router = useRouter();
+  const isWeekly = schedulingMode === "WEEKLY_TEMPLATE";
+  const matrixMode = isWeekly ? "weekly" : "dates";
   const [userName, setUserName] = useState("");
   const [userTz, setUserTz] = useState("UTC");
+  const [rowTimesInGuestTz, setRowTimesInGuestTz] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [showBest, setShowBest] = useState(false);
   const loadedResponseName = useRef<string | null>(null);
+
+  const displayTz = isWeekly && rowTimesInGuestTz ? userTz : creatorTz;
 
   useEffect(() => {
     try {
@@ -136,7 +147,7 @@ export function EventGuestView({
     }
 
     return participants;
-  }, [duration, responses, selected, trimmedName]);
+  }, [responses, selected, trimmedName]);
 
   const best = useMemo(() => {
     if (!showBest) return null;
@@ -181,9 +192,21 @@ export function EventGuestView({
           <p className="text-zinc-600 dark:text-zinc-400">{description}</p>
         )}
         <p className="text-sm text-zinc-500 dark:text-zinc-400">
-          Meeting length: <strong>{duration} min</strong> · The grid uses 30-minute steps; each
-          tap selects a contiguous block that fits the meeting length. Green intensity shows how
-          many others overlap that half-hour cell (excluding the name you typed).
+          Meeting length: <strong>{duration} min</strong>
+          {isWeekly ? (
+            <>
+              {" "}
+              · Pick when you&apos;re generally free each week (columns are{" "}
+              <strong>{creatorTz}</strong> weekdays). Green intensity shows how many others overlap.
+            </>
+          ) : (
+            <>
+              {" "}
+              · The grid uses 30-minute steps; each tap selects a contiguous block that fits the
+              meeting length. Green intensity shows how many others overlap that half-hour cell
+              (excluding the name you typed).
+            </>
+          )}
         </p>
         <div className="pt-2">
           <p className="mb-1 text-xs font-medium uppercase tracking-wide text-zinc-500 dark:text-zinc-400">
@@ -215,13 +238,47 @@ export function EventGuestView({
       </section>
 
       <section>
-        <h2 className="mb-2 flex items-center gap-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
-          <CalendarClock className="h-4 w-4" />
-          Availability
-        </h2>
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+          <h2 className="flex items-center gap-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
+            <CalendarClock className="h-4 w-4" />
+            Availability
+          </h2>
+          {isWeekly && (
+            <div className="flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+              <span>Show row times in:</span>
+              <div className="inline-flex rounded-lg border border-zinc-300 p-0.5 dark:border-zinc-600">
+                <button
+                  type="button"
+                  onClick={() => setRowTimesInGuestTz(false)}
+                  className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    !rowTimesInGuestTz
+                      ? "bg-emerald-600 text-white"
+                      : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  Event timezone
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRowTimesInGuestTz(true)}
+                  className={`rounded-md px-2 py-1 font-medium transition-colors ${
+                    rowTimesInGuestTz
+                      ? "bg-emerald-600 text-white"
+                      : "text-zinc-700 hover:bg-zinc-100 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  }`}
+                >
+                  My timezone
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
         <AvailabilityGrid
           userTz={userTz}
           cells={cells}
+          matrixMode={matrixMode}
+          organizerTz={creatorTz}
+          displayTz={displayTz}
           blockDurationMinutes={duration}
           selectedStarts={selected}
           onSelectedChange={setSelected}
@@ -271,9 +328,32 @@ export function EventGuestView({
           <h3 className="mb-2 text-sm font-semibold text-zinc-800 dark:text-zinc-200">
             Best times
           </h3>
+          {isWeekly && best.length > 0 && (
+            <ul className="mb-4 space-y-2">
+              {best.map((option) => {
+                const label = formatWeeklyMeetingOption(option, creatorTz);
+                return (
+                  <li
+                    key={option.start}
+                    className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 dark:border-emerald-900 dark:bg-emerald-950/50"
+                  >
+                    <p className="font-semibold text-emerald-900 dark:text-emerald-100">
+                      {label.primary}
+                    </p>
+                    <p className="text-xs text-emerald-800/80 dark:text-emerald-200/80">
+                      {label.secondary}
+                    </p>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           <ResponseAvailabilityGrid
             userTz={userTz}
             cells={cells}
+            matrixMode={matrixMode}
+            organizerTz={creatorTz}
+            displayTz={displayTz}
             participants={participantsForBest}
             bestOptions={best}
           />

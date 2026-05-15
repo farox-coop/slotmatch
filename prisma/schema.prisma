@@ -7,17 +7,23 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum SchedulingMode {
+  DATE_SPECIFIC
+  WEEKLY_TEMPLATE
+}
+
 model Event {
-  id          String             @id @default(cuid())
-  title       String
-  description String?
-  duration    Int
-  creatorTz   String
-  slug        String             @unique
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-  slots       AvailabilitySlot[]
-  responses   Response[]
+  id              String             @id @default(cuid())
+  title           String
+  description     String?
+  duration        Int
+  creatorTz       String
+  schedulingMode  SchedulingMode     @default(DATE_SPECIFIC)
+  slug            String             @unique
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  slots           AvailabilitySlot[]
+  responses       Response[]
 }
 
 model AvailabilitySlot {

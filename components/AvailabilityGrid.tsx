@@ -6,12 +6,18 @@ import type { GridCell } from "@/lib/grid";
 import {
   blockHalfHourSteps,
   buildAvailabilityMatrix,
+  buildWeeklyAvailabilityMatrix,
   cellStartsInAnchoredBlock,
 } from "@/lib/grid";
+
+export type GridMatrixMode = "dates" | "weekly";
 
 type Props = {
   userTz: string;
   cells: GridCell[];
+  matrixMode?: GridMatrixMode;
+  organizerTz?: string;
+  displayTz?: string;
   /** Meeting length in minutes; each click toggles this many contiguous 30-minute cells. */
   blockDurationMinutes: number;
   selectedStarts: string[];
@@ -55,6 +61,9 @@ function togglePlan(
 export function AvailabilityGrid({
   userTz,
   cells,
+  matrixMode = "dates",
+  organizerTz,
+  displayTz,
   blockDurationMinutes,
   selectedStarts,
   onSelectedChange,
@@ -62,19 +71,25 @@ export function AvailabilityGrid({
   totalForHeatmap,
   readOnly = false,
 }: Props) {
+  const isWeekly = matrixMode === "weekly";
+  const rowZone = displayTz ?? userTz;
+  const orgZone = organizerTz ?? userTz;
+
   const steps = useMemo(
     () => blockHalfHourSteps(blockDurationMinutes),
     [blockDurationMinutes],
   );
 
-  const matrix = useMemo(
-    () => buildAvailabilityMatrix(cells, userTz),
-    [cells, userTz],
-  );
+  const matrix = useMemo(() => {
+    if (isWeekly) {
+      return buildWeeklyAvailabilityMatrix(cells, orgZone, rowZone);
+    }
+    return buildAvailabilityMatrix(cells, userTz);
+  }, [cells, isWeekly, orgZone, rowZone, userTz]);
 
   const tzOffset = useMemo(
-    () => DateTime.now().setZone(userTz).toFormat("ZZ"),
-    [userTz],
+    () => DateTime.now().setZone(rowZone).toFormat("ZZ"),
+    [rowZone],
   );
 
   const wrapperRef = useRef<HTMLDivElement>(null);
@@ -302,7 +317,9 @@ export function AvailabilityGrid({
         </tbody>
       </table>
       <p className="border-t border-zinc-200 px-3 py-2 text-center text-[11px] text-zinc-500 dark:border-zinc-700 dark:text-zinc-400">
-        Shown in local time ({tzOffset}) · {userTz}
+        {isWeekly
+          ? `Row times in ${rowZone} (${tzOffset}) · Columns are ${orgZone} weekdays`
+          : `Shown in local time (${tzOffset}) · ${userTz}`}
       </p>
     </div>
   );

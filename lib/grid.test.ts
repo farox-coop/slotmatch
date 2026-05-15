@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { weekdayWindowsToUtc } from "./reference-week";
 import {
   blockHalfHourSteps,
   buildAvailabilityMatrix,
   buildGridCells,
+  buildWeeklyAvailabilityMatrix,
   cellStartsInAnchoredBlock,
   groupCellsByDay,
   timeLabelInZone,
@@ -110,6 +112,42 @@ describe("blockHalfHourSteps", () => {
     expect(blockHalfHourSteps(60)).toBe(2);
     expect(blockHalfHourSteps(90)).toBe(3);
     expect(blockHalfHourSteps(180)).toBe(6);
+  });
+});
+
+describe("buildWeeklyAvailabilityMatrix", () => {
+  it("uses weekday columns in organizer zone", () => {
+    const windows = weekdayWindowsToUtc("UTC", [1, 3], { hour: 9, minute: 0 }, { hour: 11, minute: 0 });
+    const cells = buildGridCells(
+      windows.map((w) => ({
+        startTime: new Date(w.start),
+        endTime: new Date(w.end),
+      })),
+    );
+    const matrix = buildWeeklyAvailabilityMatrix(cells, "UTC", "UTC");
+    expect(matrix.monthHeading).toBe("");
+    expect(matrix.dayColumns.map((c) => c.dayLabel)).toEqual(["MON", "WED"]);
+    expect(matrix.rows.length).toBeGreaterThan(0);
+  });
+
+  it("maps cells when display zone differs from organizer", () => {
+    const windows = weekdayWindowsToUtc(
+      "America/New_York",
+      [1],
+      { hour: 9, minute: 0 },
+      { hour: 10, minute: 30 },
+    );
+    const cells = buildGridCells(
+      windows.map((w) => ({
+        startTime: new Date(w.start),
+        endTime: new Date(w.end),
+      })),
+    );
+    const matrix = buildWeeklyAvailabilityMatrix(cells, "America/New_York", "UTC");
+    expect(matrix.dayColumns).toHaveLength(1);
+    const monCol = matrix.dayColumns[0]!.dayKey;
+    const withSlot = matrix.rows.filter((r) => r.slotStartsByDay.get(monCol) !== null);
+    expect(withSlot.length).toBeGreaterThan(0);
   });
 });
 
